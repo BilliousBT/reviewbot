@@ -1,0 +1,88 @@
+:root {
+  --bg: #fafaf8;
+  --fg: #1c1e21;
+  --muted: #5d6470;
+  --accent: #0b6e99;
+  --code-bg: #eceee9;
+  --rule: #d6d8d2;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #15171a; --fg: #e8e9e6; --muted: #9aa1ab;
+    --accent: #5cb8e0; --code-bg: #22262b; --rule: #343a41;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #15171a; --fg: #e8e9e6; --muted: #9aa1ab;
+  --accent: #5cb8e0; --code-bg: #22262b; --rule: #343a41;
+}
+
+* { box-sizing: border-box; }
+html { font-size: min(2.1vw, 3.7vh); }
+body {
+  margin: 0; background: var(--bg); color: var(--fg);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  line-height: 1.4; overflow: hidden;
+}
+
+.slide {
+  display: none; position: fixed; inset: 0;
+  padding: 3rem 4rem; flex-direction: column; justify-content: center;
+}
+.slide.active { display: flex; }
+.slide > * { max-width: 52rem; }
+
+h1 { font-size: 2.6rem; margin: 0 0 .5rem; line-height: 1.15; }
+h2 { font-size: 1.9rem; margin: 0 0 1rem; color: var(--accent); }
+p, li { font-size: 1.25rem; }
+ul, ol { padding-left: 1.4rem; }
+li { margin: .35rem 0; }
+.subtitle { color: var(--muted); font-size: 1.3rem; }
+a { color: var(--accent); }
+
+pre, code { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; }
+code { background: var(--code-bg); padding: .08em .3em; border-radius: .25em; font-size: .9em; }
+pre {
+  background: var(--code-bg); padding: 1rem 1.2rem; border-radius: .5rem;
+  font-size: 1rem; line-height: 1.45; overflow: auto; max-width: 100%;
+}
+pre code { background: none; padding: 0; font-size: inherit; }
+img { max-width: 100%; max-height: 60vh; }
+table { border-collapse: collapse; font-size: 1.1rem; }
+th, td { border-bottom: 1px solid var(--rule); padding: .35rem .8rem; text-align: left; }
+
+.notes { display: none; }
+body.show-notes .slide.active .notes {
+  display: block; position: fixed; left: 0; right: 0; bottom: 0;
+  padding: .8rem 4rem; background: var(--code-bg); color: var(--fg);
+  font-size: .95rem; border-top: 1px solid var(--rule);
+}
+
+.progress {
+  position: fixed; left: 0; bottom: 0; height: .25rem;
+  background: var(--accent); transition: width .15s;
+}
+.counter { position: fixed; right: 1rem; top: .6rem; color: var(--muted); font-size: .8rem; }
+
+/* overview: all slides as a scaled grid */
+body.overview { overflow: auto; }
+body.overview .slide {
+  display: flex; position: relative; inset: auto; float: left;
+  width: 100vw; height: 56.25vw; margin: 1.5rem; padding: 3rem 4rem;
+  overflow: hidden; border: 2px solid var(--rule); cursor: pointer;
+  zoom: .28;
+}
+body.overview .slide.active { outline: 3px solid var(--accent); }
+body.overview .progress, body.overview .counter { display: none; }
+
+@media print {
+  @page { size: 1280px 720px; margin: 0; }
+  html { font-size: 22px; }
+  body { overflow: visible; background: #fff; color: #000; }
+  .slide, .slide.active {
+    display: flex; position: relative; inset: auto;
+    width: 1280px; height: 720px; page-break-after: always; break-after: page;
+  }
+  .progress, .counter { display: none; }
+  .notes, body.show-notes .slide.active .notes { display: none; }
+}

@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>I Got Fed Up of Code Reviews, So I Built a Bot</title>
+  <link rel="stylesheet" href="deck.css">
+</head>
+<body>
+
+<!-- 1 -->
+<section class="slide">
+  <h1>I Got Fed Up of Code Reviews, So I Built a Bot</h1>
+  <p class="subtitle">Using AI as a DBA</p>
+  <p class="subtitle">BilliousBT</p>
+  <p><a href="https://github.com/BilliousBT/reviewbot">github.com/BilliousBT/reviewbot</a></p>
+  <p class="subtitle">Proofread and edited by Durva Chobe</p>
+  <aside class="notes">Written by: both. Press n to show or hide notes.</aside>
+</section>
+
+<!-- 2 -->
+<section class="slide">
+  <h2>Where this started</h2>
+  <p>Chrissy's talk at Data Céilí and 8KB.</p>
+  <p><a href="https://www.youtube.com/watch?v=4ClKmfHJrww">youtube.com/watch?v=4ClKmfHJrww</a></p>
+  <aside class="notes">Written by: both. Say this first. Credit the talk before anything else.</aside>
+</section>
+
+<!-- 3 -->
+<section class="slide">
+  <h2>Some of this was written by AI</h2>
+  <p>Which slides? I'll tell you at the end.</p>
+  <aside class="notes">Written by: AI.</aside>
+</section>
+
+<!-- 4 -->
+<section class="slide">
+  <h2>Too much time on trivial nonsense</h2>
+  <ul>
+    <li>The same handful of comments, PR after PR</li>
+    <li>Missing header block: asked for on 7 of 10 PRs</li>
+    <li><code>SET XACT_ABORT</code> with a transaction: 6 of 10</li>
+    <li><code>SET NOCOUNT ON</code>: 5 of 10</li>
+    <li>Every one of them is already in the standards doc</li>
+  </ul>
+  <p class="subtitle">A person still reviews the code. This is about the boring bit.</p>
+  <aside class="notes">Written by: AI (draft). Counts are from your review records over ten PRs, July 2026. Check them before publishing. Say the bit about developers not reading the standards out loud, not on the slide.</aside>
+</section>
+
+<!-- 5 -->
+<section class="slide">
+  <h2>Step 1: just ask Claude</h2>
+  <ul>
+    <li>Chat in Claude Cowork</li>
+    <li>Paste in the code</li>
+    <li>Point it at the standards doc in Confluence</li>
+    <li>Ask what breaks the rules</li>
+  </ul>
+  <aside class="notes">Written by: AI (draft). Check the product name spelling.</aside>
+</section>
+
+<!-- 6 -->
+<section class="slide">
+  <h2>Step 2: make it a skill</h2>
+  <ul>
+    <li>Wrote the process down as a skill</li>
+    <li>Moved to Claude Code</li>
+    <li>Same standards, same steps, every time</li>
+    <li>I agree every finding before anything is posted</li>
+  </ul>
+  <aside class="notes">Written by: AI (draft).</aside>
+</section>
+
+<!-- 7 -->
+<section class="slide">
+  <h2>Still fixing the same nonsense</h2>
+  <p>Better, but I was still the one running it, reading it and posting it. For the same mechanical comments.</p>
+  <p class="subtitle">I wanted the mechanical ones to reach the developer before I had opened the PR.</p>
+  <aside class="notes">Written by: AI (draft), from your project notes. Put it in your own words.</aside>
+</section>
+
+<!-- 8 -->
+<section class="slide">
+  <h2>Step 3: ReviewBot</h2>
+  <ul>
+    <li>Runs in a pipeline, on a schedule</li>
+    <li>Reads the PR</li>
+    <li>Checks it against the standards doc</li>
+    <li>Posts one comment</li>
+  </ul>
+  <p><a href="https://github.com/BilliousBT/reviewbot">github.com/BilliousBT/reviewbot</a></p>
+  <aside class="notes">Written by: AI (draft). The code is in skill/, pipeline/, runner/ and docs/.</aside>
+</section>
+
+<!-- 9 -->
+<section class="slide">
+  <h2>ReviewBot is not the reviewer</h2>
+  <ul>
+    <li>It only flags what is already in the standards doc</li>
+    <li>It never votes, so the PR still needs a human</li>
+    <li>Logic, performance, design and intent are still yours</li>
+    <li>Your review starts at the interesting problems</li>
+  </ul>
+  <aside class="notes">Written by: AI (draft). Safe unattended because every finding cites a section anyone can open.</aside>
+</section>
+
+<!-- 10 -->
+<section class="slide">
+  <h2>Right model for the job</h2>
+  <ul>
+    <li>Checking a diff against one document: small, fast, cheap</li>
+    <li>Judgement in a full review: bigger model</li>
+    <li>Proving the delivery path first: a small model, for pennies</li>
+    <li>A quiet run through the full model cost 54 cents to find nothing</li>
+    <li>At 26 runs a day, about 300 dollars a month to be told there is no work</li>
+    <li>So a plain script checks for work first. The model only wakes up when there is some</li>
+  </ul>
+  <aside class="notes">Written by: AI (draft). Figures are from the comments in your pipeline file. Check them and say if you would rather not publish the money. Which model the full run uses is not stated anywhere I read, so the slide does not name one.</aside>
+</section>
+
+<!-- 11 -->
+<section class="slide">
+  <h2>So, which bits were AI?</h2>
+  <p>First drafts by AI: slides 3 to 10.</p>
+  <p>A mix of both: slides 1, 2 and this one.</p>
+  <p>The records, the repo and the final say: mine.</p>
+  <aside class="notes">Written by: both. Rebuild this from the Written by lines in the notes once your edits are in.</aside>
+</section>
+
+<script src="deck.js"></script>
+</body>
+</html>

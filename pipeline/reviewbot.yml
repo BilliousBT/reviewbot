@@ -1,0 +1,286 @@
+# ReviewBot. Posts one labelled standards banner per active PR, checked solely against the
+# standards document named in skill/reviewbot.config.json. Never votes, never posts inline, never
+# replies to a thread it did not author. The spec is skill/SKILL.md.
+#
+# Fill in every value marked YOUR_ before the first run, then leave dryRun true in the config
+# until you have read a week of output.
+#
+# Three things here are load bearing, and each was learned the hard way on a smoke test:
+#
+#   1. Git Bash is named explicitly. If only "Git\cmd" is on the machine PATH, bash.exe lives in
+#      "Git\bin", and adding that to the machine PATH would shadow find.exe and sort.exe for every
+#      process on the box. CLAUDE_CODE_GIT_BASH_PATH is how Claude Code's Bash tool finds it.
+#   2. The "uses" block, not just "resources". With "Protect access to repositories in YAML
+#      pipelines" on, System.AccessToken only reaches repositories the job declares. Without
+#      "uses" every call returns TF401019 even though the build service holds Read and Contribute
+#      to pull requests. No repository is checked out beyond this one: ReviewBot reads diffs over
+#      the API and must never clone a large database project.
+#   3. A new pipeline id must be authorised against every repo and the variable group, or the run
+#      sits at notStarted forever with no error.
+
+# SCHEDULE ON, NO EXPIRY.
+#
+# Do not add a hard-stop date to the schedule. A scheduled run that is quietly disabled by a
+# variable reports success while doing nothing, so nobody notices that every PR raised since is
+# getting no banner. To stop the schedule, comment the block out.
+schedules:
+  - cron: '0,30 7-19 * * 1-5'
+    displayName: Half-hourly, working hours, weekdays
+    branches:
+      include:
+        - main
+    # Without always:true the schedule fires only when main has changed, which for a repo nobody
+    # commits to daily means it silently never runs.
+    always: true
+
+trigger: none
+pr: none
+
+resources:
+  repositories:
+    - repository: target1
+      type: git
+      name: YOUR_PROJECT/YOUR_REPO
+      ref: refs/heads/main
+
+pool:
+  name: YOUR_AGENT_POOL
+
+variables:
+  - group: reviewbot
+  - name: gitBash
+    value: 'C:\Program Files\Git\bin\bash.exe'
+  # Where the skill and runner are staged on the agent. Keep in step with the paths in
+  # runner/.claude/settings.json.
+  - name: root
+    value: 'D:\reviewbot'
+  # A small, cheap model is enough to prove the delivery path. The review itself runs on whatever
+  # model Claude Code defaults to for the account, so cost is spent where the thinking is.
+  - name: preflightModel
+    value: 'claude-haiku-4-5-20251001'
+  # The bot's ADO identity guid, which is how ReviewBot recognises its own banner and how
+  # ado-post.sh decides a reply is allowed. This is the project build service. Keep it in step
+  # with botIdentityId in reviewbot.config.json.
+  - name: botIdentityId
+    value: '00000000-0000-0000-0000-000000000000'
+
+jobs:
+  - job: reviewbot
+    displayName: ReviewBot
+    timeoutInMinutes: 20
+    uses:
+      repositories:
+        - target1
+    steps:
+      - checkout: self
+        fetchDepth: 1
+
+      - powershell: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path "$(root)\logs" | Out-Null
+
+          # robocopy returns 0-7 for success, 8+ for failure, so $LASTEXITCODE has to be read
+          # and reset or the step fails on an ordinary "files were copied" result.
+          robocopy "$(Build.SourcesDirectory)\skill" `
+                   "$(root)\claude-config\skills\reviewbot" /MIR /NJH /NJS /NP /NDL
+          if ($LASTEXITCODE -ge 8) { throw "robocopy of the skill failed with $LASTEXITCODE" }
+
+          robocopy "$(Build.SourcesDirectory)\runner" "$(root)\project" `
+                   /MIR /NJH /NJS /NP /NDL
+          if ($LASTEXITCODE -ge 8) { throw "robocopy of the runner failed with $LASTEXITCODE" }
+
+          $global:LASTEXITCODE = 0
+
+          # The skill looks for its config in the working directory first, then .claude/, then the
+          # skill directory. Only the working directory is reliably readable: anything outside the
+          # project dir needs an explicit Read permission, which we deliberately do not grant. So
+          # put a copy where it will actually be found.
+          Copy-Item -Force `
+            "$(root)\claude-config\skills\reviewbot\reviewbot.config.json" `
+            "$(root)\project\reviewbot.config.json"
+
+          # Without this, Claude Code ignores every permissions.allow entry in the project's
+          # settings.json ("this workspace has not been trusted") and denies both ADO scripts, so
+          # the run does nothing at all. There is no interactive trust dialog to accept on a
+          # service account. Read and merge rather than overwrite: Claude Code keeps its own keys
+          # in this file.
+          $claudeJson = "$(root)\claude-config\.claude.json"
+          $cfg = if (Test-Path $claudeJson) { Get-Content $claudeJson -Raw | ConvertFrom-Json }
+                 else { [pscustomobject]@{} }
+          if (-not $cfg.PSObject.Properties['projects']) {
+            $cfg | Add-Member -NotePropertyName projects -NotePropertyValue ([pscustomobject]@{})
+          }
+          $proj = ('$(root)\project' -replace '\\', '/')
+          if (-not $cfg.projects.PSObject.Properties[$proj]) {
+            $cfg.projects | Add-Member -NotePropertyName $proj -NotePropertyValue ([pscustomobject]@{})
+          }
+          $cfg.projects.$proj |
+            Add-Member -NotePropertyName hasTrustDialogAccepted -NotePropertyValue $true -Force
+          $cfg | ConvertTo-Json -Depth 20 | Set-Content -Path $claudeJson -Encoding UTF8
+
+          # Scratch and log directory for the run. It has to sit inside the working directory:
+          # Claude Code refuses writes outside it whatever the allowlist says. Created after the
+          # mirror, because /MIR would delete it. It is wiped every run, which is the point: no
+          # state survives.
+          New-Item -ItemType Directory -Force -Path "$(root)\project\_run" | Out-Null
+        displayName: Stage the skill and runner
+
+      # Decides whether there is anything to do, before any model is invoked.
+      #
+      # A quiet run through Claude costs real money to find nothing, because the model has to read
+      # the skill and make several API calls to reach the same conclusion this step reaches for
+      # free. Multiply by a run every half hour.
+      #
+      # Every check here is a plain az call, and every one of them mirrors a rule in SKILL.md step
+      # 1 and step 2. **This gate must never be stricter than the skill.** If the two disagree the
+      # skill is right and this is a bug: being stricter here silently suppresses a banner nobody
+      # ever finds out was missed. It reads the thresholds and identities out of the same config
+      # the skill loads, so there is one source of truth for the values at least.
+      #
+      # Deliberately included, and not just the age test: without the already-bannered check, a PR
+      # raised this morning and bannered at 09:00 would wake the model on every run for the next
+      # 24 hours to rediscover that it is done.
+      - powershell: |
+          $ErrorActionPreference = 'Stop'
+
+          $cfg = Get-Content "$(root)\project\reviewbot.config.json" -Raw | ConvertFrom-Json
+          $cutoff = (Get-Date).ToUniversalTime().AddHours(-1 * $cfg.maxPrAgeHours)
+          Write-Host "Window: PRs created after $($cutoff.ToString('u'))"
+
+          $work = New-Object System.Collections.ArrayList
+
+          foreach ($repo in $cfg.ado.repos) {
+            $prs = az repos pr list --repository $repo.id --status active `
+                     --org $cfg.ado.orgUrl --project $cfg.ado.project --detect false -o json | ConvertFrom-Json
+
+            foreach ($pr in $prs) {
+              # Do NOT write [datetime]::Parse($pr.creationDate). ConvertFrom-Json returns a
+              # [datetime] on PowerShell 7 and a string on 5.1, and Parse on a [datetime]
+              # re-stringifies it through the current culture first. Half the dates throw and the
+              # rest come back as future dates, because 09/11/2026 parses as 9 November. A wrong
+              # date here means a PR silently missed.
+              $raw = $pr.creationDate
+              $created = if ($raw -is [datetime]) { $raw.ToUniversalTime() } else {
+                # [datetimeoffset] carries the offset, so UtcDateTime is right regardless of the
+                # host's timezone or PowerShell version.
+                [datetimeoffset]::Parse([string]$raw,
+                                        [Globalization.CultureInfo]::InvariantCulture).UtcDateTime
+              }
+              if ($created -lt $cutoff) { continue }
+
+              # In the window. Now the same two skips the skill applies, so an already-handled PR
+              # does not wake the model every half hour until it ages out.
+              $threads = az devops invoke --area git --resource pullRequestThreads `
+                           --route-parameters project=$($cfg.ado.project) repositoryId=$($repo.id) pullRequestId=$($pr.pullRequestId) `
+                           --org $cfg.ado.orgUrl --api-version 7.1 --detect false -o json | ConvertFrom-Json
+
+              $handled = $false
+              foreach ($t in $threads.value) {
+                $first = $t.comments | Select-Object -First 1
+                if ($null -eq $first) { continue }
+                if ($first.author.id -eq $cfg.botIdentityId) { $handled = $true; break }
+                if ($first.author.id -eq $cfg.reviewerIdentityId -and $first.commentType -eq 'text') { $handled = $true; break }
+                foreach ($c in $t.comments) {
+                  if ($c.content -and $c.content.Contains($cfg.footerMarker)) { $handled = $true; break }
+                }
+                if ($handled) { break }
+              }
+
+              if ($handled) {
+                Write-Host ("  {0} PR {1} - already handled" -f $repo.shortName, $pr.pullRequestId)
+              } else {
+                Write-Host ("  {0} PR {1} - NEEDS A PASS" -f $repo.shortName, $pr.pullRequestId)
+                [void]$work.Add("$($repo.shortName)#$($pr.pullRequestId)")
+              }
+            }
+          }
+
+          if ($work.Count -gt 0) {
+            Write-Host "##vso[task.setvariable variable=hasWork]true"
+            Write-Host "$($work.Count) PR(s) to review: $($work -join ', ')"
+          } else {
+            Write-Host "##vso[task.setvariable variable=hasWork]false"
+            Write-Host "Nothing in the window that has not already been handled. Skipping the review."
+          }
+        displayName: Is there anything to do
+        env:
+          AZURE_DEVOPS_EXT_PAT: $(System.AccessToken)
+
+      # Proves the delivery path before spending anything on a review.
+      #
+      # Getting the first banner out took several live runs, and not one of them failed at
+      # reviewing. Every one read the changed files, worked them against the standards, composed a
+      # correct banner, and only then discovered it could not deliver it: workspace not trusted,
+      # config out of read scope, a refused write for the body file. Minutes and real money to
+      # learn one fact each time.
+      #
+      # This step exercises exactly that machinery and nothing else: trust, the Edit permission
+      # into _run, the Bash allowlist, the script's own gates, and the environment it needs. It
+      # reads no pull request and reviews nothing. It uses the small preflightModel and a handful
+      # of turns, so it costs pennies and finishes in under a minute, and REVIEWBOT_DRYRUN means
+      # the script prints rather than calling az.
+      #
+      # If this fails, the expensive step never runs. Do not "optimise" it away: it is the
+      # difference between a costly mistake and a cheap one.
+      - powershell: |
+          $ErrorActionPreference = 'Stop'
+          Set-Location "$(root)\project"
+
+          $rootFwd = ('$(root)' -replace '\\', '/')
+          $prompt = @(
+            'Preflight only.  Review nothing, and read no pull request.'
+            'Step one: with the Write tool, create the file _run/preflight.json in this directory.'
+            'It must hold a minimal Azure DevOps thread body: an object with a comments array of'
+            'one comment, that comment having parentCommentId 0, commentType 1, and content set to'
+            'the single line: preflight via reviewbot'
+            'Step two: run this exactly, as a single Bash command:'
+            "bash $rootFwd/claude-config/skills/reviewbot/scripts/ado-post.sh banner 00000000-0000-0000-0000-000000000000 1 $rootFwd/project/_run/preflight.json"
+            'It will print what it would post and make no call, because dry run is set.'
+            'If both steps succeed, print PREFLIGHT OK on a line of its own.'
+            'If either is refused or errors, print PREFLIGHT FAILED and quote the exact refusal.'
+            'Do not work around a refusal, and do not try a different path or a different tool.'
+          ) -join ' '
+
+          # Continue, not Stop, around the call itself. Merging stderr into the pipeline with
+          # $ErrorActionPreference = 'Stop' turns any warning Claude Code writes to stderr into a
+          # terminating error, which fails the step for something harmless. The verdict comes from
+          # the marker and the exit code below, not from whether anything was written to stderr.
+          $ErrorActionPreference = 'Continue'
+          $out = claude -p $prompt --model $(preflightModel) 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          $ErrorActionPreference = 'Stop'
+
+          Write-Host $out
+
+          # Worth reading the stderr even on success: a permission rule that matches nothing is
+          # reported here and nowhere else, and a silently useless rule is how runs get lost.
+          if ($out -match 'is not matched by file permission checks') {
+            throw "Preflight: a permission rule in settings.json matches nothing. Fix it before going further, the message above names the correct form."
+          }
+          if ($code -ne 0) { throw "Preflight: claude exited $code." }
+          if ($out -notmatch 'PREFLIGHT OK') {
+            throw "Preflight failed: the delivery path is broken, so the review was not attempted. See the output above."
+          }
+        displayName: Preflight the delivery path
+        condition: and(succeeded(), eq(variables['hasWork'], 'true'))
+        env:
+          ANTHROPIC_API_KEY: $(ANTHROPIC_API_KEY)
+          AZURE_DEVOPS_EXT_PAT: $(System.AccessToken)
+          REVIEWBOT_BOT_ID: $(botIdentityId)
+          REVIEWBOT_DRYRUN: '1'
+          CLAUDE_CONFIG_DIR: $(root)\claude-config
+          CLAUDE_CODE_GIT_BASH_PATH: $(gitBash)
+
+      - powershell: |
+          $ErrorActionPreference = 'Stop'
+          Set-Location "$(root)\project"
+          Remove-Item "$(root)\project\_run\preflight.json" -ErrorAction SilentlyContinue
+          claude -p "reviewbot" --output-format json
+        displayName: Run ReviewBot
+        condition: and(succeeded(), eq(variables['hasWork'], 'true'))
+        env:
+          ANTHROPIC_API_KEY: $(ANTHROPIC_API_KEY)
+          AZURE_DEVOPS_EXT_PAT: $(System.AccessToken)
+          REVIEWBOT_BOT_ID: $(botIdentityId)
+          CLAUDE_CONFIG_DIR: $(root)\claude-config
+          CLAUDE_CODE_GIT_BASH_PATH: $(gitBash)

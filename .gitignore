@@ -1,0 +1,12 @@
+.env
+*.log
+*.bak
+*.tmp
+node_modules/
+Thumbs.db
+desktop.ini
+.DS_Store
+~$*
+
+# Your real config holds identities. Keep it out of the public repo.
+skill/reviewbot.config.json

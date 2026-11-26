@@ -1,0 +1,43 @@
+{
+  "_comment": "Copy to reviewbot.config.json and fill in. No credential belongs here: the pipeline supplies the build service job token as AZURE_DEVOPS_EXT_PAT, and the build service identity guid is repeated into REVIEWBOT_BOT_ID for the post script's author check. Load order: working directory, then .claude/, then the skill directory.",
+
+  "ado": {
+    "org": "YourOrg",
+    "orgUrl": "https://dev.azure.com/YourOrg",
+    "project": "YourProject",
+    "prLinkFormat": "https://dev.azure.com/YourOrg/YourProject/_git/{repoShortName}/pullrequest/{prId}",
+    "repos": [
+      { "shortName": "YourRepo", "id": "00000000-0000-0000-0000-000000000000" }
+    ]
+  },
+
+  "_standardsComment": "The one and only ruleset. The repo that holds the document, the branch, and the path to it.",
+  "standards": {
+    "repoId": "00000000-0000-0000-0000-000000000000",
+    "repoShortName": "YourRepo",
+    "branch": "main",
+    "path": "/docs/SQL-Standards.md"
+  },
+
+  "_botComment": "botIdentityId is how ReviewBot recognises its own threads and how ado-post.sh decides whether a reply is allowed. It is NOT the display name: a name is neither stable nor unique. This is the project build service identity. Resolve it before the first post, and confirm it on the first live banner.",
+  "botIdentityId": "00000000-0000-0000-0000-000000000000",
+  "botDisplayName": "Project Build Service",
+
+  "_reviewerComment": "Named in the banner's opening line so the developer knows who the human review comes from. ReviewBot never votes on their behalf and never adds them as a reviewer. reviewerIdentityId is also a skip test: a PR carrying a text comment from this identity has had a human pass, and the mechanical one stays off it. Match on commentType text, not author alone, or ADO's system threads for votes and reviewer-added events count as a review.",
+  "reviewerDisplayName": "Reviewer",
+  "reviewerIdentityId": "00000000-0000-0000-0000-000000000000",
+
+  "includeDrafts": true,
+
+  "_ageComment": "Only PRs created within this many hours are candidates, measured from the PR's created field. This stops ReviewBot ever working through a backlog: it gives a first opinion within the hour of a PR being raised, not a comment on somebody's year-old branch. On a quiet week it has nothing to do, which is the expected state.",
+  "maxPrAgeHours": 24,
+
+  "_dryRunComment": "Leave this true until the output has been read for a week. true means compose every banner, write it to the log, and post nothing.",
+  "dryRun": true,
+
+  "_logComment": "Inside the working directory on purpose. Claude Code refuses writes outside the session working directory whatever the allowlist says. The pipeline mirrors the project directory on every run, so nothing here survives one run to the next, which keeps the no-state rule intact.",
+  "logDir": "_run",
+
+  "_footerComment": "footerMarker must match FOOTER_MARKER in scripts/ado-post.sh. It is the visible attribution and the idempotency marker. Changing it orphans every banner already posted, so a later run stops recognising its own work and comments again.",
+  "footerMarker": "reviewbot"
+}

@@ -1,0 +1,20 @@
+{
+  "_comment": "Allowlist for the unattended ReviewBot run. Exactly two ADO scripts, and nothing else. A general-purpose write script carrying vote, add-reviewer and status verbs must never be copied to the agent. The Bash paths are absolute and fixed because the pipeline stages the skill to the same place every run; the agent's checkout directory number is not stable, so it cannot be used here. If you change the root in pipeline/reviewbot.yml, change it here too.",
+
+  "_editComment": "Edit(...), NOT Write(...). File permission checks only ever match Edit rules, which cover every file-editing tool including Write; a Write(...) rule matches nothing at all and is silently useless. Claude Code says so on startup, but only a cheap preflight step makes that message visible in a pipeline run. The // prefix is the gitignore-style absolute form.",
+
+  "_modeComment": "defaultMode acceptEdits accepts file edits inside the working directory without pattern matching. It stays as the belt to the Edit rule's braces. Bash is unaffected and stays on the allow list below, which is where the real blast radius is controlled: the two scripts and nothing else. The working directory is mirrored fresh every run, so nothing written there survives.",
+
+  "permissions": {
+    "defaultMode": "acceptEdits",
+    "allow": [
+      "Bash(bash D:/reviewbot/claude-config/skills/reviewbot/scripts/ado-read.sh:*)",
+      "Bash(bash D:/reviewbot/claude-config/skills/reviewbot/scripts/ado-post.sh:*)",
+      "Edit(//D:/reviewbot/project/_run/**)",
+      "Read(//D:/reviewbot/project/_run/**)",
+      "Edit(_run/**)",
+      "Read(_run/**)",
+      "Skill(reviewbot)"
+    ]
+  }
+}
