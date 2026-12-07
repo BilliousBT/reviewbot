@@ -54,10 +54,13 @@ variables:
   # runner/.claude/settings.json.
   - name: root
     value: 'D:\reviewbot'
-  # A small, cheap model is enough to prove the delivery path. The review itself runs on whatever
-  # model Claude Code defaults to for the account, so cost is spent where the thinking is.
+  # A small, cheap model is enough to prove the delivery path. The review itself is checking a
+  # diff against one document, so a mid-size model does it. Both are pinned here so the bill does
+  # not change when the account default does.
   - name: preflightModel
     value: 'claude-haiku-4-5-20251001'
+  - name: reviewModel
+    value: 'claude-sonnet-5-5'
   # The bot's ADO identity guid, which is how ReviewBot recognises its own banner and how
   # ado-post.sh decides a reply is allowed. This is the project build service. Keep it in step
   # with botIdentityId in reviewbot.config.json.
@@ -168,8 +171,8 @@ jobs:
               }
               if ($created -lt $cutoff) { continue }
 
-              # In the window. Now the same two skips the skill applies, so an already-handled PR
-              # does not wake the model every half hour until it ages out.
+              # In the window. Now the skips the skill applies, so an already-handled PR does not
+              # wake the model every half hour until it ages out.
               $threads = az devops invoke --area git --resource pullRequestThreads `
                            --route-parameters project=$($cfg.ado.project) repositoryId=$($repo.id) pullRequestId=$($pr.pullRequestId) `
                            --org $cfg.ado.orgUrl --api-version 7.1 --detect false -o json | ConvertFrom-Json
@@ -189,11 +192,51 @@ jobs:
               if ($handled) {
                 Write-Host ("  {0} PR {1} - already handled" -f $repo.shortName, $pr.pullRequestId)
               } else {
-                Write-Host ("  {0} PR {1} - NEEDS A PASS" -f $repo.shortName, $pr.pullRequestId)
-                [void]$work.Add("$($repo.shortName)#$($pr.pullRequestId)")
+                # The third skip, and the one that cost money. SKILL.md drops a PR with no
+                # reviewable SQL silently and posts no banner, so nothing marks it handled and the
+                # two tests above never match. Without this check a PR that changes only .sqlproj,
+                # .md or build output wakes the model on every run until it ages out of the window.
+                # In the first full month most of the model runs were for PRs like that.
+                #
+                # Same calls and same filter as ado-read.sh changes: the latest iteration, paths
+                # ending exactly .sql, nothing under bin/ obj/ _Output_Dacpacs/, deleted files
+                # (null path) ignored. Re-evaluated every run, so a PR that gains a .sql file later
+                # is picked up on the next one.
+                #
+                # Fails OPEN. If the lookup errors or returns nothing, the PR counts as work: this
+                # gate must never be stricter than the skill.
+                $sqlFiles = -1
+                try {
+                  $its = az devops invoke --area git --resource pullRequestIterations `
+                           --route-parameters project=$($cfg.ado.project) repositoryId=$($repo.id) pullRequestId=$($pr.pullRequestId) `
+                           --org $cfg.ado.orgUrl --api-version 7.1 --detect false -o json | ConvertFrom-Json
+                  $last = ($its.value | Measure-Object -Property id -Maximum).Maximum
+                  if ($last) {
+                    $chg = az devops invoke --area git --resource pullRequestIterationChanges `
+                             --route-parameters project=$($cfg.ado.project) repositoryId=$($repo.id) pullRequestId=$($pr.pullRequestId) iterationId=$last `
+                             --org $cfg.ado.orgUrl --api-version 7.1 --detect false -o json | ConvertFrom-Json
+                    if ($chg -and $chg.PSObject.Properties['changeEntries']) {
+                      $sqlFiles = @($chg.changeEntries | Where-Object {
+                        $_.item -and $_.item.path -and $_.item.path.EndsWith('.sql') -and
+                        $_.item.path -notmatch '/(bin|obj|_Output_Dacpacs)/' }).Count
+                    }
+                  }
+                } catch {
+                  Write-Host "    changes lookup failed, treating as work: $($_.Exception.Message)"
+                }
+
+                if ($sqlFiles -eq 0) {
+                  Write-Host ("  {0} PR {1} - no reviewable SQL, skipped" -f $repo.shortName, $pr.pullRequestId)
+                } else {
+                  Write-Host ("  {0} PR {1} - NEEDS A PASS" -f $repo.shortName, $pr.pullRequestId)
+                  [void]$work.Add("$($repo.shortName)#$($pr.pullRequestId)")
+                }
               }
             }
           }
+
+          # The cost log at the end of the job records which PRs this run was waking for.
+          Write-Host "##vso[task.setvariable variable=prList]$($work -join ';')"
 
           if ($work.Count -gt 0) {
             Write-Host "##vso[task.setvariable variable=hasWork]true"
@@ -245,12 +288,32 @@ jobs:
           # $ErrorActionPreference = 'Stop' turns any warning Claude Code writes to stderr into a
           # terminating error, which fails the step for something harmless. The verdict comes from
           # the marker and the exit code below, not from whether anything was written to stderr.
+          # --output-format json so the run reports its own cost. The verdict still comes from the
+          # PREFLIGHT OK marker, which survives inside the json result field.
           $ErrorActionPreference = 'Continue'
-          $out = claude -p $prompt --model $(preflightModel) 2>&1 | Out-String
+          $out = claude -p $prompt --model $(preflightModel) --output-format json 2>&1 | Out-String
           $code = $LASTEXITCODE
           $ErrorActionPreference = 'Stop'
 
           Write-Host $out
+
+          # Hand the cost and any failure to the cost-log step at the end of the job. Set before
+          # the throws below, so a failed preflight still gets its row. No prompt text, PR text
+          # or key can reach this: only the number and the first line of the failure.
+          $m = [regex]::Match($out, '"total_cost_usd"\s*:\s*([0-9.eE+-]+)')
+          if ($m.Success) { Write-Host "##vso[task.setvariable variable=preflightCost]$($m.Groups[1].Value)" }
+          $err = ''
+          if ($code -ne 0 -or $out -notmatch 'PREFLIGHT OK') {
+            if ($out -match '"is_error"\s*:\s*true' -and $out -match '"result"\s*:\s*"((?:[^"\\]|\\.){1,200})') {
+              $err = $Matches[1]
+            } else {
+              $err = ($out -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First 1)
+            }
+            if (-not $err) { $err = "claude exited $code with no output" }
+            $err = 'preflight: ' + ($err -replace '##vso', '' -replace '[\r\n]+', ' ')
+            if ($err.Length -gt 220) { $err = $err.Substring(0, 220) }
+            Write-Host "##vso[task.setvariable variable=preflightErr]$err"
+          }
 
           # Worth reading the stderr even on success: a permission rule that matches nothing is
           # reported here and nowhere else, and a silently useless rule is how runs get lost.
@@ -275,7 +338,30 @@ jobs:
           $ErrorActionPreference = 'Stop'
           Set-Location "$(root)\project"
           Remove-Item "$(root)\project\_run\preflight.json" -ErrorAction SilentlyContinue
-          claude -p "reviewbot" --output-format json
+
+          # Captured rather than streamed, so the cost can be read back out. Same Continue/Stop
+          # dance as the preflight, for the same reason.
+          $ErrorActionPreference = 'Continue'
+          $out = claude -p "reviewbot" --output-format json --model $(reviewModel) 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          $ErrorActionPreference = 'Stop'
+
+          Write-Host $out
+
+          $m = [regex]::Match($out, '"total_cost_usd"\s*:\s*([0-9.eE+-]+)')
+          if ($m.Success) { Write-Host "##vso[task.setvariable variable=reviewCost]$($m.Groups[1].Value)" }
+          if ($code -ne 0 -or $out -match '"is_error"\s*:\s*true') {
+            if ($out -match '"is_error"\s*:\s*true' -and $out -match '"result"\s*:\s*"((?:[^"\\]|\\.){1,200})') {
+              $err = $Matches[1]
+            } else {
+              $err = ($out -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First 1)
+            }
+            if (-not $err) { $err = "claude exited $code with no output" }
+            $err = 'review: ' + ($err -replace '##vso', '' -replace '[\r\n]+', ' ')
+            if ($err.Length -gt 220) { $err = $err.Substring(0, 220) }
+            Write-Host "##vso[task.setvariable variable=reviewErr]$err"
+          }
+          if ($code -ne 0) { exit $code }
         displayName: Run ReviewBot
         condition: and(succeeded(), eq(variables['hasWork'], 'true'))
         env:
@@ -284,3 +370,60 @@ jobs:
           REVIEWBOT_BOT_ID: $(botIdentityId)
           CLAUDE_CONFIG_DIR: $(root)\claude-config
           CLAUDE_CODE_GIT_BASH_PATH: $(gitBash)
+
+      # One row per run that had work, or that failed, appended to a file for the month. Empty runs
+      # write nothing. Costs, PR numbers and errors only: the review itself is in ADO, and nothing
+      # from a PR (title, author, findings) goes in here.
+      #
+      # The file lives on the agent, outside the two robocopy /MIR targets, so it survives runs.
+      # The cost-<usd> build tag is the copy reachable from anywhere: az pipelines runs list
+      # returns tags, so a month can be totalled without opening a single log.
+      #
+      # Variables set earlier in the job arrive as upper-case environment variables, and one that
+      # was never set is simply absent. A $(macro) for an unset one would stay as literal text.
+      - powershell: |
+          $ErrorActionPreference = 'Stop'
+          $inv = [Globalization.CultureInfo]::InvariantCulture
+          $now = (Get-Date).ToUniversalTime()
+          $dir = "$(root)\logs"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $file = Join-Path $dir ("runs-{0}.csv" -f $now.ToString('yyyy-MM', $inv))
+
+          function ConvertTo-Cost($s) {
+            $d = 0.0
+            if ($s -and [double]::TryParse($s, [Globalization.NumberStyles]::Float, $inv, [ref]$d)) { return $d }
+            return $null
+          }
+          $pre = ConvertTo-Cost $env:PREFLIGHTCOST
+          $rev = ConvertTo-Cost $env:REVIEWCOST
+          $total = $null
+          if ($null -ne $pre -or $null -ne $rev) { $total = [double]$pre + [double]$rev }
+
+          $err = (@($env:PREFLIGHTERR, $env:REVIEWERR) | Where-Object { $_ }) -join ' | '
+          if (-not $err -and $env:AGENT_JOBSTATUS -ne 'Succeeded') {
+            $err = "run ended $($env:AGENT_JOBSTATUS) before the review steps, see the build log"
+          }
+
+          function Format-Cell($v) {
+            if ($null -eq $v) { return '' }
+            if ($v -is [double]) { return $v.ToString('0.0000', $inv) }
+            $s = [string]$v
+            if ($s -match '[",]') { return '"' + $s.Replace('"', '""') + '"' }
+            return $s
+          }
+
+          if (-not (Test-Path $file)) {
+            Add-Content -Path $file -Encoding UTF8 -Value 'loggedUtc,buildId,reason,prs,preflightCostUsd,reviewCostUsd,totalCostUsd,error'
+          }
+          $row = @(
+            $now.ToString('yyyy-MM-dd HH:mm:ss', $inv), '$(Build.BuildId)', $env:BUILD_REASON, $env:PRLIST,
+            $pre, $rev, $total, $err
+          ) | ForEach-Object { Format-Cell $_ }
+          Add-Content -Path $file -Encoding UTF8 -Value ($row -join ',')
+          Write-Host "Cost log: $file"
+
+          if ($null -ne $total) {
+            Write-Host ("##vso[build.addbuildtag]cost-{0}" -f $total.ToString('0.00', $inv))
+          }
+        displayName: Log cost, PRs and errors
+        condition: and(always(), or(eq(variables['hasWork'], 'true'), ne(variables['Agent.JobStatus'], 'Succeeded')))
