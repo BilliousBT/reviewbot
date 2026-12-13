@@ -51,6 +51,20 @@ img { max-width: 100%; max-height: 60vh; }
 table { border-collapse: collapse; font-size: 1.1rem; }
 th, td { border-bottom: 1px solid var(--rule); padding: .35rem .8rem; text-align: left; }
 
+/* Art sits on the right and the text keeps the left. Photos are CC0, drawings are original. */
+.slide.has-art > :not(.art):not(.notes) { max-width: 56%; }
+.has-art li, .has-art p { font-size: 1.1rem; }
+.has-art .subtitle { font-size: 1.15rem; }
+.slide.has-art.text-wide >:not(.art):not(.notes) { max-width: 68%; }
+.text-wide .art { width: 24%; }
+.art { position: absolute; right: 4rem; top: 50%; transform: translateY(-50%); width: 32%; margin: 0; }
+.art img { display: block; width: 100%; max-height: none; border-radius: .5rem; }
+.art svg { display: block; width: 100%; height: auto; }
+.art figcaption { font-size: .6rem; color: var(--muted); margin-top: .35rem; }
+.bot-body { fill: var(--code-bg); stroke: var(--accent); stroke-width: 5; stroke-linejoin: round; }
+.bot-line { fill: none; stroke: var(--accent); stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
+.bot-dot { fill: var(--accent); }
+
 .notes { display: none; }
 body.show-notes .slide.active .notes {
   display: block; position: fixed; left: 0; right: 0; bottom: 0;

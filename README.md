@@ -45,6 +45,9 @@ Ctrl+P prints one slide per page, or saves a PDF.
 - Proofread and edited by Durva Chobe.
 - Starting point: Chrissy's talk at Data Céilí and 8KB,
   <https://www.youtube.com/watch?v=4ClKmfHJrww>.
+- Photos from StockSnap, all CC0: Bango Renders (`paper-notes.jpg`), Christina Morillo
+  (`woman-developer.jpg`, `developer-discuss.jpg`) and LinkedIn Sales Navigator (`thinking-man.jpg`).
+  The robot drawings are original.
 - The error handling example in `docs/SQL-Standards.md` is inspired by Erland Sommarskog's articles on
   error and transaction handling.
 
