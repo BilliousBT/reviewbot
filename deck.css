@@ -59,6 +59,8 @@ th, td { border-bottom: 1px solid var(--rule); padding: .35rem .8rem; text-align
 .text-wide .art { width: 24%; }
 .art { position: absolute; right: 4rem; top: 50%; transform: translateY(-50%); width: 32%; margin: 0; }
 .art img { display: block; width: 100%; max-height: none; border-radius: .5rem; }
+.art .panel { background: #15171a; padding: 1.2rem; border-radius: .5rem; }
+.art .panel img { border-radius: 0; }
 .art svg { display: block; width: 100%; height: auto; }
 .art figcaption { font-size: .6rem; color: var(--muted); margin-top: .35rem; }
 .bot-body { fill: var(--code-bg); stroke: var(--accent); stroke-width: 5; stroke-linejoin: round; }

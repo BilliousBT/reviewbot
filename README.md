@@ -48,6 +48,8 @@ Ctrl+P prints one slide per page, or saves a PDF.
 - Photos from StockSnap, all CC0: Bango Renders (`paper-notes.jpg`), Christina Morillo
   (`woman-developer.jpg`, `developer-discuss.jpg`) and LinkedIn Sales Navigator (`thinking-man.jpg`).
   The robot drawings are original.
+- The EIGHTKB logo (`assets/eightkb-logo.png`) belongs to EIGHTKB and is used with their
+  permission. It is not covered by the licence below.
 - The error handling example in `docs/SQL-Standards.md` is inspired by Erland Sommarskog's articles on
   error and transaction handling.
 
