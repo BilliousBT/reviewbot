@@ -31,7 +31,7 @@
       case 'n': toggle('show-notes'); break;
       case 't': {
         const r = document.documentElement;
-        r.dataset.theme = r.dataset.theme === 'dark' ? 'light' : 'dark';
+        r.dataset.theme = r.dataset.theme === 'light' ? 'dark' : 'light';
         break;
       }
       case 'f':

@@ -1,20 +1,15 @@
+/* Dark is the default, whatever the system setting. Press t for light. */
 :root {
+  --bg: #15171a; --fg: #e8e9e6; --muted: #9aa1ab;
+  --accent: #5cb8e0; --code-bg: #22262b; --rule: #343a41;
+}
+:root[data-theme="light"] {
   --bg: #fafaf8;
   --fg: #1c1e21;
   --muted: #5d6470;
   --accent: #0b6e99;
   --code-bg: #eceee9;
   --rule: #d6d8d2;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg: #15171a; --fg: #e8e9e6; --muted: #9aa1ab;
-    --accent: #5cb8e0; --code-bg: #22262b; --rule: #343a41;
-  }
-}
-:root[data-theme="dark"] {
-  --bg: #15171a; --fg: #e8e9e6; --muted: #9aa1ab;
-  --accent: #5cb8e0; --code-bg: #22262b; --rule: #343a41;
 }
 
 * { box-sizing: border-box; }
